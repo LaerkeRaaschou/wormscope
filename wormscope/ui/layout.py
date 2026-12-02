@@ -53,6 +53,16 @@ def _tight(layout):
     return layout
 
 
+class _ColumnHolder(QWidget):
+    """The tool column inside its scroll area. It never asks for more width
+    than the scroll area has, so the column can't slide under the scrollbar."""
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        hint.setWidth(0)
+        return hint
+
+
 class LayoutMixin:
     """Builds every widget and lays the window out. No behaviour lives here."""
 
@@ -487,15 +497,17 @@ class LayoutMixin:
         col.addWidget(self.progress_panel)
         col.addStretch(1)                    # keep everything pinned to the top
 
-        holder = QWidget()
+        holder = _ColumnHolder()
         holder.setLayout(col)
-        # Buttons would otherwise refuse to get narrower than their text, and a
-        # row of three then pushes the column wider than the scroll area — the
-        # right-hand side disappears behind the scrollbar. Let them shrink so
-        # the column always takes the width it is given.
-        for b in holder.findChildren(QAbstractButton):
-            if b.minimumWidth() == 0:
-                b.setMinimumWidth(1)
+        # Every control would otherwise refuse to get narrower than its text —
+        # a button its label, a wrapped label its longest word (a long folder
+        # name has no spaces). One such widget is enough to push the column
+        # wider than the scroll area, and the right-hand side then disappears
+        # behind the scrollbar. Let all of them shrink, so the column always
+        # takes the width it is given. Fixed-width controls keep their size.
+        for w in holder.findChildren(QWidget):
+            if w.layout() is None and w.minimumWidth() != w.maximumWidth():
+                w.setMinimumWidth(1)
 
         # Inside a scroll area so a short window (or a platform with larger
         # fonts than this one) scrolls the column instead of forcing the whole

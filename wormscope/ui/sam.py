@@ -13,6 +13,7 @@ SAM2 menu, or :mod:`wormscope.settings` for the command line. The backend itself
 :mod:`wormscope.segmentation`.
 """
 
+import time
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +25,7 @@ from ..core.models import Worm
 from ..segmentation import (hydra_config_name, pair_warning, sam2_config_dir,
                             sam2_models)
 from .file_dialogs import pick_file
+from .notify import notify
 from .sam_worker import SamWorker
 
 
@@ -319,6 +321,8 @@ class SamMixin:
         self.progress_panel.finish()
         if kind == "points" and self._point_jobs:
             self._point_jobs.popleft()       # that click produced no mask
+        if kind == "track":
+            notify(self, "wormscope — segmentation failed", message[:200])
         if kind in ("points", "mask", "track", "prewarm"):
             QMessageBox.warning(self, "SAM2", f"{kind} failed:\n\n{message}")
 
@@ -514,10 +518,12 @@ class SamMixin:
             self.info.setText("SAM2 is busy — this run is queued.")
         self.progress_panel.start("Segmenting", total,
                                   f"{len(worms)} worm(s) — you can keep editing")
+        self._track_t0 = time.monotonic()
         self.sam.track(plan, total)
 
     def _finish_tracking(self, frames_done):
         """A tracking run ended (or was stopped): recompute and redraw once."""
+        stopped = self.progress_panel.cancelled
         self.progress_panel.finish()
         start, direction, _n = getattr(self, "_track_started",
                                        (None, self.FORWARD, 0))
@@ -548,6 +554,11 @@ class SamMixin:
                               f"kept as you left them.")
         self._edited_during_run = set()
         self._kept_locked = set()
+        if not stopped:                      # you pressed Stop: you're here
+            secs = time.monotonic() - getattr(self, "_track_t0", time.monotonic())
+            notify(self, "wormscope — segmentation done",
+                   f"{len(self._tracked)} worm(s), {frames_done} frames "
+                   f"in {secs / 60:.1f} min")
 
     # --- clearing ------------------------------------------------------------
     def _sam_clear(self):
