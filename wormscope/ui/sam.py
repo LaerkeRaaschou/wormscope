@@ -371,14 +371,43 @@ class SamMixin:
                           f"for frame {self.frame}.\nNow “Re-segment ▶ here”.")
 
     # --- tracking ------------------------------------------------------------
+    FORWARD, BACKWARD, BOTH = "forward", "backward", "both"
+
+    def _sam_direction(self):
+        """The direction chosen with ◀ Back / ◀ ▶ / Fwd ▶."""
+        if self.dir_back_btn.isChecked():
+            return self.BACKWARD
+        if self.dir_both_btn.isChecked():
+            return self.BOTH
+        return self.FORWARD
+
+    def _sam_segment(self, all_worms=True):
+        """Run SAM2 with the start point and direction chosen in "AI edits",
+        for every prompted worm or only the selected one."""
+        if not all_worms and self.selected is None:
+            self.info.setText("Select a worm first.")
+            return
+        start = self.frame if self.start_here_btn.isChecked() else None
+        self._sam_propagate(start=start, direction=self._sam_direction(),
+                            worms=None if all_worms else [self.selected.obj_id])
+
     def _sam_resegment(self):
-        """Re-track the selected worm from the current frame."""
+        """Re-track the selected worm forwards from the current frame (kept for
+        the check scripts; the GUI uses _sam_segment)."""
         if self.selected is None:
             self.info.setText("Select the worm you corrected first.")
             return
-        self._sam_propagate(start=self.frame,
-                            also_backwards=self.back_box.isChecked(),
+        self._sam_propagate(start=self.frame, direction=self.FORWARD,
                             worms=[self.selected.obj_id])
+
+    def _first_prompt_frame(self, oid):
+        """Earliest frame this worm has a prompt on (points, an anchored mask or
+        a hand edit about to become one) — where SAM2 starts when no start
+        frame is given. Only used to size the progress bar."""
+        frames = [f for (w, f) in self._sam_points if w == oid]
+        frames += [f for (w, f) in self._anchored if w == oid]
+        frames += [f for (w, f) in self._hand_edited if w == oid]
+        return min(frames) if frames else 0
 
     def _pending_anchors(self, oid):
         """(frame, mask) for every frame of this worm painted by hand.
@@ -410,15 +439,20 @@ class SamMixin:
         return [oid for oid in worms
                 if oid in known or any(w == oid for (w, _f) in self._hand_edited)]
 
-    def _sam_propagate(self, start=None, also_backwards=False, worms=None):
+    def _sam_propagate(self, start=None, also_backwards=False, worms=None,
+                       direction=None):
         """Queue a tracking run and return immediately.
 
         Each worm is tracked in its own session, one after another, so they
-        cannot overwrite each other. `start=None` covers the whole clip;
-        `start=f` re-tracks from frame f, optionally backwards as well.
+        cannot overwrite each other. `start=None` starts at each worm's first
+        prompt; `start=f` starts at frame f. `direction` is "forward" (towards
+        the last frame), "backward" (towards frame 0) or "both". When it is not
+        given, `also_backwards` picks "both" over "forward".
 
         The GUI stays live throughout: masks land frame by frame as they arrive,
         and anything you edit meanwhile is protected from the results."""
+        if direction is None:
+            direction = self.BOTH if also_backwards else self.FORWARD
         if not self._ensure_segmenter():
             return
         worms = self._sam_targets(worms)
@@ -427,18 +461,23 @@ class SamMixin:
                               "(or correct a mask and press “Mask → prompt”).")
             return
 
-        runs = [(start, False)] + ([(start, True)] if also_backwards
-                                   and start is not None else [])
-        per_worm = sum(self.n if s is None else (s + 1 if rev else self.n - s)
-                       for s, rev in runs)
-        total = per_worm * len(worms)
+        runs = []
+        if direction in (self.FORWARD, self.BOTH):
+            runs.append((start, False))
+        if direction in (self.BACKWARD, self.BOTH):
+            runs.append((start, True))
+
+        def frames_in(oid):
+            s0 = self._first_prompt_frame(oid) if start is None else start
+            return sum(s0 + 1 if rev else self.n - s0 for _s, rev in runs)
+        total = sum(frames_in(oid) for oid in worms)
         plan = [(oid, self._pending_anchors(oid), runs) for oid in worms]
         self._prompted_worms.update(worms)
 
         self._tracked = set()
         self._kept_locked = set()            # results dropped to keep your masks
         self._edited_during_run = set()      # your edits win over these results
-        self._track_started = (start, also_backwards, len(worms))
+        self._track_started = (start, direction, len(worms))
         if self.sam.busy:
             self.info.setText("SAM2 is busy — this run is queued.")
         self.progress_panel.start("Segmenting", total,
@@ -448,8 +487,8 @@ class SamMixin:
     def _finish_tracking(self, frames_done):
         """A tracking run ended (or was stopped): recompute and redraw once."""
         self.progress_panel.finish()
-        start, also_backwards, _n = getattr(self, "_track_started",
-                                            (None, False, 0))
+        start, direction, _n = getattr(self, "_track_started",
+                                       (None, self.FORWARD, 0))
         for oid in self._tracked:
             if oid not in self.by_id:
                 self._insert_worm(Worm(obj_id=oid))
@@ -467,7 +506,8 @@ class SamMixin:
         self._render_overlay()
         self._update_info()
         kept = len(self._kept_locked)
-        where = "whole clip" if start is None else f"frame {start} onwards"
+        where = (("first prompt" if start is None else f"frame {start}")
+                 + f", {direction}")
         print(f"[sam2] tracked {frames_done} frames ({where}) "
               f"-> worms {sorted(self._tracked)}"
               + (f"; kept {kept} corrected frame(s)" if kept else ""))

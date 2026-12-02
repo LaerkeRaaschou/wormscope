@@ -58,8 +58,15 @@ Typical pass over a clip:
    negative point costs no trip to the toolbar. **−** switches the default
    the other way round permanently — every plain click is then negative, and
    Shift gives you a positive one.
-2. **Segment ▶ all** tracks every prompted worm through the whole clip, one
-   worm at a time.
+2. **Segment ▶ all** tracks every prompted worm, one worm at a time;
+   **Segment ▶ worm** tracks only the selected one. Both follow the two
+   settings above them in *AI edits*:
+   * **Start** — **First prompt** (each worm's earliest prompted frame) or
+     **This frame** (the frame shown now);
+   * **Direction** — **◀ Back** (towards frame 0), **◀ ▶** (both ways) or
+     **Fwd ▶** (towards the last frame).
+   The defaults, First prompt + Fwd ▶, track from the first prompt to the end
+   of the clip.
 3. Find a frame it got wrong and correct it, either way:
    * click more SAM points on that frame (Shift for negative), or
    * fix the mask with the **brush** — no extra step needed, see *anchoring*
@@ -69,9 +76,9 @@ Typical pass over a clip:
    you overshot, let go, keep painting. The toolbar never changes underneath
    you, and one stroke is always one tool — releasing Shift mid-drag does not
    flip it halfway.
-4. **Re-segment ▶ here** re-tracks *that worm* from the corrected frame onwards;
-   tick **back** to also re-track towards frame 0 (for when the worm was already
-   wrong before the frame you fixed).
+4. Pick **This frame**, then **Segment ▶ worm** to re-track *that worm* from
+   the corrected frame: **Fwd ▶** for the frames after it, **◀ ▶** when the worm
+   was already wrong before the frame you fixed.
 
 ### Why corrections on several frames don't fight each other
 

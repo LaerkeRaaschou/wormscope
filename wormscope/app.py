@@ -45,8 +45,27 @@ def resolve_dataset(path=None):
     return ds
 
 
+def _install_crash_reporting():
+    """Make crashes explain themselves.
+
+    * faulthandler: a native crash (segfault/abort in torch, MPS or Qt) dumps
+      the Python stack of every thread to the terminal before the process dies.
+    * excepthook: PyQt6 aborts the whole app when a Python exception escapes a
+      slot. Printing the traceback instead keeps the app alive and shows where.
+    """
+    import faulthandler
+    import traceback
+    faulthandler.enable(all_threads=True)
+
+    def hook(etype, value, tb):
+        print("[error] unhandled exception:", file=sys.stderr)
+        traceback.print_exception(etype, value, tb)
+    sys.excepthook = hook
+
+
 def run(path=None, argv=None):
     """ Start the GUI """
+    _install_crash_reporting()
     ds = resolve_dataset(path)
 
     if not HAVE_SKIMAGE:

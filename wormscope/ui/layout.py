@@ -275,22 +275,49 @@ class LayoutMixin:
                                     "filled overlay, so you can see the worm")
         self.outline_btn.toggled.connect(self._toggle_outline)
 
+        # Tracking: two run buttons (all worms / the selected worm) that share
+        # two settings — where the run starts and which way it goes.
         self.sam_run_btn = QPushButton("Segment ▶ all")
-        self.sam_run_btn.setToolTip("Propagate the point prompts through every "
-                                    "frame with SAM2")
-        self.sam_run_btn.clicked.connect(lambda: self._sam_propagate())
+        self.sam_run_btn.setToolTip("Track every prompted worm with SAM2, from "
+                                    "the start point and in the direction "
+                                    "chosen below")
+        self.sam_run_btn.clicked.connect(lambda: self._sam_segment(all_worms=True))
         self.sam_mask_btn = QPushButton("Mask → prompt")
         self.sam_mask_btn.setToolTip(
             "Hand this worm's current mask to SAM2 as the prompt for this "
-            "frame — fix a frame with the brush, then re-segment from here")
+            "frame — fix a frame with the brush, then segment this worm")
         self.sam_mask_btn.clicked.connect(self._sam_mask_prompt)
-        self.sam_again_btn = QPushButton("Re-segment ▶ here")
+        self.sam_again_btn = QPushButton("Segment ▶ worm")
         self.sam_again_btn.setToolTip(
-            "Track again from the current frame onwards, using the corrections "
-            "you just made on it")
-        self.sam_again_btn.clicked.connect(self._sam_resegment)
-        self.back_box = QCheckBox("back")
-        self.back_box.setToolTip("Also re-track from this frame back towards frame 0")
+            "Track only the selected worm, from the start point and in the "
+            "direction chosen below")
+        self.sam_again_btn.clicked.connect(
+            lambda: self._sam_segment(all_worms=False))
+
+        # Start point: the worm's first prompt (= the whole clip) or this frame
+        self.start_first_btn = QPushButton("First prompt")
+        self.start_first_btn.setToolTip(
+            "Start each worm's run at its earliest prompted frame")
+        self.start_here_btn = QPushButton("This frame")
+        self.start_here_btn.setToolTip("Start the run at the frame shown now")
+        self.start_group = QButtonGroup(self)
+        for b in (self.start_first_btn, self.start_here_btn):
+            b.setCheckable(True)
+            self.start_group.addButton(b)
+        self.start_first_btn.setChecked(True)
+
+        # Direction from the start point
+        self.dir_back_btn = QPushButton("◀ Back")
+        self.dir_back_btn.setToolTip("Track from the start point towards frame 0")
+        self.dir_both_btn = QPushButton("◀ ▶")
+        self.dir_both_btn.setToolTip("Track both ways from the start point")
+        self.dir_fwd_btn = QPushButton("Fwd ▶")
+        self.dir_fwd_btn.setToolTip("Track from the start point to the last frame")
+        self.dir_group = QButtonGroup(self)
+        for b in (self.dir_back_btn, self.dir_both_btn, self.dir_fwd_btn):
+            b.setCheckable(True)
+            self.dir_group.addButton(b)
+        self.dir_fwd_btn.setChecked(True)
         # Belongs with the brush, not with SAM2: it is about what happens to
         # the frames *you* painted.
         self.lock_box = QCheckBox("lock edits")
@@ -349,6 +376,8 @@ class LayoutMixin:
                  self.btn_measure, self.measure_clear_btn,
                  self.mode_auto_btn, self.mode_manual_btn,
                  self.sam_clear_btn, self.sam_run_btn, self.sam_again_btn,
+                 self.start_first_btn, self.start_here_btn, self.dir_back_btn,
+                 self.dir_both_btn, self.dir_fwd_btn,
                  self.zoom_out_btn, self.zoom_in_btn, self.fit_btn,
                  self.zoom_full_btn, self.undo_btn, self.redo_btn, self.save_btn,
                  self.save_as_btn)
@@ -426,11 +455,17 @@ class LayoutMixin:
         g.addWidget(self.btn_sam_pos, 0, 0)
         g.addWidget(self.btn_sam_neg, 0, 1)
         g.addWidget(self.sam_clear_btn, 1, 0, 1, 2)
-        g.addWidget(self.sam_run_btn, 2, 0, 1, 2)
-        again = _tight(QHBoxLayout())        # “back” modifies the button beside it
-        again.addWidget(self.sam_again_btn, 1)
-        again.addWidget(self.back_box)
-        g.addLayout(again, 3, 0, 1, 2)
+        start = _tight(QHBoxLayout())        # where a run starts …
+        start.addWidget(self.start_first_btn, 1)
+        start.addWidget(self.start_here_btn, 1)
+        g.addLayout(start, 2, 0, 1, 2)
+        way = _tight(QHBoxLayout())          # … and which way it goes
+        way.addWidget(self.dir_back_btn, 1)
+        way.addWidget(self.dir_both_btn, 1)
+        way.addWidget(self.dir_fwd_btn, 1)
+        g.addLayout(way, 3, 0, 1, 2)
+        g.addWidget(self.sam_run_btn, 4, 0)  # … for all worms, or this one
+        g.addWidget(self.sam_again_btn, 4, 1)
         col.addWidget(ai)
 
         # --- Manual edits: Draw / Erase side by side, brush beneath ---
