@@ -372,6 +372,7 @@ class SamMixin:
 
     # --- tracking ------------------------------------------------------------
     FORWARD, BACKWARD, BOTH = "forward", "backward", "both"
+    AUTO_START = "auto"   # this frame if the worm has a prompt here, else its first
 
     def _sam_direction(self):
         """The direction chosen with ◀ Back / ◀ ▶ / Fwd ▶."""
@@ -382,14 +383,24 @@ class SamMixin:
         return self.FORWARD
 
     def _sam_segment(self, all_worms=True):
-        """Run SAM2 with the start point and direction chosen in "AI edits",
-        for every prompted worm or only the selected one."""
+        """Run SAM2 in the direction chosen in "AI edits", for every prompted
+        worm or only the selected one.
+
+        Each worm starts on the current frame if it has a prompt there (SAM
+        points or a corrected mask) — that is the prompt SAM2 tracks from.
+        A worm without one starts at its own first prompt."""
         if not all_worms and self.selected is None:
             self.info.setText("Select a worm first.")
             return
-        start = self.frame if self.start_here_btn.isChecked() else None
-        self._sam_propagate(start=start, direction=self._sam_direction(),
+        self._sam_propagate(start=self.AUTO_START, direction=self._sam_direction(),
                             worms=None if all_worms else [self.selected.obj_id])
+
+    def _has_prompt_on(self, oid, frame):
+        """True when this worm has a prompt on this frame: SAM points, a mask
+        already given to SAM2, or a hand edit that becomes one on the next run."""
+        return (bool(self._sam_points.get((oid, frame)))
+                or (oid, frame) in self._anchored
+                or (oid, frame) in self._hand_edited)
 
     def _sam_resegment(self):
         """Re-track the selected worm forwards from the current frame (kept for
@@ -445,7 +456,9 @@ class SamMixin:
 
         Each worm is tracked in its own session, one after another, so they
         cannot overwrite each other. `start=None` starts at each worm's first
-        prompt; `start=f` starts at frame f. `direction` is "forward" (towards
+        prompt; `start=f` starts at frame f; `start=AUTO_START` picks, per worm,
+        this frame if it has a prompt here and its first prompt otherwise.
+        `direction` is "forward" (towards
         the last frame), "backward" (towards frame 0) or "both". When it is not
         given, `also_backwards` picks "both" over "forward".
 
@@ -461,23 +474,42 @@ class SamMixin:
                               "(or correct a mask and press “Mask → prompt”).")
             return
 
-        runs = []
-        if direction in (self.FORWARD, self.BOTH):
-            runs.append((start, False))
-        if direction in (self.BACKWARD, self.BOTH):
-            runs.append((start, True))
+        def start_of(oid):
+            if start == self.AUTO_START:
+                return self.frame if self._has_prompt_on(oid, self.frame) else None
+            return start
 
-        def frames_in(oid):
-            s0 = self._first_prompt_frame(oid) if start is None else start
-            return sum(s0 + 1 if rev else self.n - s0 for _s, rev in runs)
-        total = sum(frames_in(oid) for oid in worms)
-        plan = [(oid, self._pending_anchors(oid), runs) for oid in worms]
+        def runs_for(oid):
+            s0 = start_of(oid)
+            runs = []
+            if direction in (self.FORWARD, self.BOTH):
+                runs.append((s0, False))
+            if direction in (self.BACKWARD, self.BOTH):
+                runs.append((s0, True))
+            return runs
+
+        def frames_in(oid, runs):
+            total = 0
+            for s0, rev in runs:
+                if s0 is None:
+                    s0 = self._first_prompt_frame(oid)
+                total += s0 + 1 if rev else self.n - s0
+            return total
+
+        # Starts and sizes are worked out BEFORE the hand edits are turned into
+        # anchors below — that step empties _hand_edited.
+        runs_by = {oid: runs_for(oid) for oid in worms}
+        total = sum(frames_in(oid, runs_by[oid]) for oid in worms)
+        plan = [(oid, self._pending_anchors(oid), runs_by[oid]) for oid in worms]
+        n_here = sum(1 for oid in worms if runs_by[oid][0][0] is not None)
         self._prompted_worms.update(worms)
 
         self._tracked = set()
         self._kept_locked = set()            # results dropped to keep your masks
         self._edited_during_run = set()      # your edits win over these results
-        self._track_started = (start, direction, len(worms))
+        self._track_started = (start if start != self.AUTO_START else
+                               (self.frame if n_here else None),
+                               direction, len(worms))
         if self.sam.busy:
             self.info.setText("SAM2 is busy — this run is queued.")
         self.progress_panel.start("Segmenting", total,

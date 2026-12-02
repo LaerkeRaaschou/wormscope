@@ -165,7 +165,6 @@ class MainWindow(LayoutMixin, RenderMixin, EditingMixin, HistoryMixin,
                   self.zoom_out_btn, self.fit_btn,
                   self.sam_run_btn, self.sam_again_btn, self.sam_mask_btn,
                   self.sam_clear_btn, self.lock_box,
-                  self.start_first_btn, self.start_here_btn,
                   self.dir_back_btn, self.dir_both_btn, self.dir_fwd_btn,
                   self.refresh_btn,
                   self.units_btn, self.smooth_box, self.median_box, self.list):

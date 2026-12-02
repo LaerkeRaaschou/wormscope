@@ -277,42 +277,32 @@ class LayoutMixin:
 
         # Tracking: two run buttons (all worms / the selected worm) that share
         # two settings — where the run starts and which way it goes.
-        self.sam_run_btn = QPushButton("Segment ▶ all")
-        self.sam_run_btn.setToolTip("Track every prompted worm with SAM2, from "
-                                    "the start point and in the direction "
-                                    "chosen below")
+        self.sam_run_btn = QPushButton("Segment all")
+        self.sam_run_btn.setToolTip(
+            "Track every prompted worm with SAM2 in the direction chosen below. "
+            "A worm with a prompt on this frame starts here; the others start "
+            "at their first prompt")
         self.sam_run_btn.clicked.connect(lambda: self._sam_segment(all_worms=True))
         self.sam_mask_btn = QPushButton("Mask → prompt")
         self.sam_mask_btn.setToolTip(
             "Hand this worm's current mask to SAM2 as the prompt for this "
             "frame — fix a frame with the brush, then segment this worm")
         self.sam_mask_btn.clicked.connect(self._sam_mask_prompt)
-        self.sam_again_btn = QPushButton("Segment ▶ worm")
+        self.sam_again_btn = QPushButton("Segment worm")
         self.sam_again_btn.setToolTip(
-            "Track only the selected worm, from the start point and in the "
-            "direction chosen below")
+            "Track only the selected worm in the direction chosen below. It "
+            "starts here if this frame has a prompt for it, otherwise at its "
+            "first prompt")
         self.sam_again_btn.clicked.connect(
             lambda: self._sam_segment(all_worms=False))
 
-        # Start point: the worm's first prompt (= the whole clip) or this frame
-        self.start_first_btn = QPushButton("First prompt")
-        self.start_first_btn.setToolTip(
-            "Start each worm's run at its earliest prompted frame")
-        self.start_here_btn = QPushButton("This frame")
-        self.start_here_btn.setToolTip("Start the run at the frame shown now")
-        self.start_group = QButtonGroup(self)
-        for b in (self.start_first_btn, self.start_here_btn):
-            b.setCheckable(True)
-            self.start_group.addButton(b)
-        self.start_first_btn.setChecked(True)
-
-        # Direction from the start point
+        # Direction from the current frame
         self.dir_back_btn = QPushButton("◀ Back")
-        self.dir_back_btn.setToolTip("Track from the start point towards frame 0")
+        self.dir_back_btn.setToolTip("Track from the current frame towards frame 0")
         self.dir_both_btn = QPushButton("◀ ▶")
-        self.dir_both_btn.setToolTip("Track both ways from the start point")
+        self.dir_both_btn.setToolTip("Track both ways from the current frame")
         self.dir_fwd_btn = QPushButton("Fwd ▶")
-        self.dir_fwd_btn.setToolTip("Track from the start point to the last frame")
+        self.dir_fwd_btn.setToolTip("Track from the current frame to the last frame")
         self.dir_group = QButtonGroup(self)
         for b in (self.dir_back_btn, self.dir_both_btn, self.dir_fwd_btn):
             b.setCheckable(True)
@@ -376,8 +366,7 @@ class LayoutMixin:
                  self.btn_measure, self.measure_clear_btn,
                  self.mode_auto_btn, self.mode_manual_btn,
                  self.sam_clear_btn, self.sam_run_btn, self.sam_again_btn,
-                 self.start_first_btn, self.start_here_btn, self.dir_back_btn,
-                 self.dir_both_btn, self.dir_fwd_btn,
+                 self.dir_back_btn, self.dir_both_btn, self.dir_fwd_btn,
                  self.zoom_out_btn, self.zoom_in_btn, self.fit_btn,
                  self.zoom_full_btn, self.undo_btn, self.redo_btn, self.save_btn,
                  self.save_as_btn)
@@ -455,17 +444,18 @@ class LayoutMixin:
         g.addWidget(self.btn_sam_pos, 0, 0)
         g.addWidget(self.btn_sam_neg, 0, 1)
         g.addWidget(self.sam_clear_btn, 1, 0, 1, 2)
-        start = _tight(QHBoxLayout())        # where a run starts …
-        start.addWidget(self.start_first_btn, 1)
-        start.addWidget(self.start_here_btn, 1)
-        g.addLayout(start, 2, 0, 1, 2)
-        way = _tight(QHBoxLayout())          # … and which way it goes
+        rule = QFrame()                      # prompts above, tracking below
+        rule.setFrameShape(QFrame.Shape.HLine)
+        rule.setFixedHeight(1)
+        rule.setStyleSheet("background: #b9c4d6; border: none;")
+        g.addWidget(rule, 2, 0, 1, 2)
+        g.addWidget(self.sam_run_btn, 3, 0)  # all worms, or the selected one …
+        g.addWidget(self.sam_again_btn, 3, 1)
+        way = _tight(QHBoxLayout())          # … and which way from this frame
         way.addWidget(self.dir_back_btn, 1)
         way.addWidget(self.dir_both_btn, 1)
         way.addWidget(self.dir_fwd_btn, 1)
-        g.addLayout(way, 3, 0, 1, 2)
-        g.addWidget(self.sam_run_btn, 4, 0)  # … for all worms, or this one
-        g.addWidget(self.sam_again_btn, 4, 1)
+        g.addLayout(way, 4, 0, 1, 2)
         col.addWidget(ai)
 
         # --- Manual edits: Draw / Erase side by side, brush beneath ---
@@ -499,6 +489,13 @@ class LayoutMixin:
 
         holder = QWidget()
         holder.setLayout(col)
+        # Buttons would otherwise refuse to get narrower than their text, and a
+        # row of three then pushes the column wider than the scroll area — the
+        # right-hand side disappears behind the scrollbar. Let them shrink so
+        # the column always takes the width it is given.
+        for b in holder.findChildren(QAbstractButton):
+            if b.minimumWidth() == 0:
+                b.setMinimumWidth(1)
 
         # Inside a scroll area so a short window (or a platform with larger
         # fonts than this one) scrolls the column instead of forcing the whole
